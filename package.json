@@ -1,0 +1,31 @@
+{
+  "name": "furweave",
+  "version": "1.0.0",
+  "private": false,
+  "type": "module",
+  "description": "FurWeave · 兽设无缝印花 & 高清壁纸工坊 — 零依赖极速轻量化 (<12kB gzip) 100% 数学无缝平铺图案引擎：兽设图自动吸色、7 种兽圈图腾+自定义头像平铺、4 种无缝几何排布，一键导出手机壁纸 / 2K 桌面 / 社媒横幅与印刷级无缝 Tile PNG",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run --maxWorkers=2",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "furry",
+    "fursona",
+    "seamless-pattern",
+    "wallpaper-generator",
+    "tile",
+    "canvas",
+    "zero-dependency",
+    "typescript"
+  ],
+  "license": "MIT",
+  "dependencies": {},
+  "devDependencies": {
+    "typescript": "~5.8.2",
+    "vite": "^6.3.2",
+    "vitest": "^3.1.2"
+  }
+}
