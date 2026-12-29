@@ -5,6 +5,7 @@ import {
   encodeWeaveToken,
   extractFursonaPalette,
   LAYOUT_OPTIONS,
+  validOutputSize,
   MOTIF_OPTIONS,
   WEAVE_PALETTES,
   type LayoutId,
@@ -30,10 +31,10 @@ function loadInitialState(): WeaveState {
 
 const state: WeaveState = loadInitialState()
 let customImg: HTMLImageElement | null = null
-let cachedTile: HTMLCanvasElement | null = null
-let drifting = true
-let driftX = 0
-let driftY = 0
+const motion = matchMedia('(prefers-reduced-motion: reduce)')
+let drifting = !motion.matches
+let visible = true
+let exporting = false
 
 const root = document.getElementById('app')!
 root.innerHTML = `
@@ -70,13 +71,23 @@ root.innerHTML = `
           </div>
         </div>
 
-        <div class="card">
+        <div class="card" id="outputs">
           <h3>📦 一键无水印免费导出高清 PNG（100% 浏览器本地渲染）</h3>
           <div class="grid-2">
             <button id="expPhone" class="btn primary">📱 手机锁屏壁纸 (1080×2400)</button>
             <button id="expDesktop" class="btn primary">🖥️ 电脑 2K 壁纸 (2560×1440)</button>
             <button id="expBanner" class="btn">🟩 社媒主页头图 (1500×500)</button>
             <button id="expTile" class="btn amber">🧩 印刷级无缝原砖 (1024×1024 Tile)</button>
+          </div>
+          <div class="custom-export">
+            <label>宽 px<input type="number" inputmode="numeric" id="outW" value="1170" min="64" max="4096" /></label>
+            <button id="swap" class="btn" aria-label="交换宽高">⇄</button>
+            <label>高 px<input type="number" inputmode="numeric" id="outH" value="2532" min="64" max="4096" /></label>
+          </div>
+          <p id="sizeWarning" role="alert" hidden>宽高须为 64 到 4096 的整数，总像素最多 840 万。</p>
+          <div class="grid-2">
+            <button id="device" class="btn">取本机屏幕尺寸</button>
+            <button id="expCustom" class="btn primary">按此尺寸导出</button>
           </div>
         </div>
       </section>
@@ -128,16 +139,16 @@ root.innerHTML = `
     </main>
 
     <footer class="footer">
-      <div>🧶 <strong>FurWeave v1.0</strong> — 零框架零运行时依赖 · 数学 3×3 环绕绝对无缝 · 100% 本地渲染零上传</div>
+      <div>🧶 <strong>FurWeave v1.1</strong> — 零框架零运行时依赖 · 数学 3×3 环绕绝对无缝 · 100% 本地渲染零上传</div>
       <div class="row" style="gap:12px">
         <a href="${FEEDBACK_URL}" target="_blank" rel="noopener noreferrer" style="color:#7dd3fc;font-weight:800">💡 反馈 / 许愿新图腾</a>
         <a href="${DISCUSSIONS_URL}" target="_blank" rel="noopener noreferrer">💬 晒壁纸交流区</a>
-        <a href="${HUB_URL}" target="_blank" rel="noopener noreferrer">🌐 全部 10 大开源项目总站</a>
+        <a href="${HUB_URL}" target="_blank" rel="noopener noreferrer">🌐 更多开源工具</a>
         <a href="${REPO_URL}" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
       </div>
     </footer>
   </div>
-  <div id="toast" class="toast"></div>
+  <div role="status" id="toast" class="toast"></div>
 `
 
 const previewCanvas = document.getElementById('previewCanvas') as HTMLCanvasElement
@@ -165,48 +176,44 @@ function showToast(msg: string) {
   toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), 2200)
 }
 
-function rebuildTile() {
-  cachedTile = renderSeamlessTileCanvas(state, state.tileScale, customImg)
-}
-
-function resizePreview() {
-  const rect = previewCanvas.getBoundingClientRect()
-  const dpr = Math.min(window.devicePixelRatio || 1, 2)
-  previewCanvas.width = Math.max(1, Math.round(rect.width * dpr))
-  previewCanvas.height = Math.max(1, Math.round(rect.height * dpr))
-  previewCtx.setTransform(dpr, 0, 0, dpr, 0, 0)
-}
-
+// Paint once per edit. The compositor moves the already drawn tile by exactly
+// one repeat. Pausing never schedules another JavaScript animation frame.
+const preview = previewCanvas.parentElement!
 function drawPreview() {
-  if (!cachedTile) rebuildTile()
-  const rect = previewCanvas.getBoundingClientRect()
-  const w = rect.width
-  const h = rect.height
-  previewCtx.clearRect(0, 0, w, h)
-
-  const pat = previewCtx.createPattern(cachedTile!, 'repeat')
+  const size = state.tileScale
+  const width = preview.clientWidth + size
+  const height = preview.clientHeight + size
+  const ratio = Math.min(window.devicePixelRatio || 1, 1.5)
+  previewCanvas.width = Math.round(width * ratio)
+  previewCanvas.height = Math.round(height * ratio)
+  previewCanvas.style.width = width + 'px'
+  previewCanvas.style.height = height + 'px'
+  previewCanvas.style.setProperty('--shift', -size + 'px')
+  previewCanvas.style.animationDuration = size / 20 + 's'
+  preview.classList.toggle('shade', state.vignette)
+  previewCtx.setTransform(previewCanvas.width / width, 0, 0, previewCanvas.height / height, 0, 0)
+  const tile = renderSeamlessTileCanvas(state, size, customImg)
+  const pat = previewCtx.createPattern(tile, 'repeat')
   if (pat) {
-    previewCtx.save()
-    previewCtx.translate(driftX % state.tileScale, driftY % state.tileScale)
     previewCtx.fillStyle = pat
-    previewCtx.fillRect(-state.tileScale, -state.tileScale, w + state.tileScale * 2, h + state.tileScale * 2)
-    previewCtx.restore()
+    previewCtx.fillRect(0, 0, width, height)
   }
+}
 
-  if (state.vignette) {
-    const grad = previewCtx.createRadialGradient(
-      w / 2,
-      h / 2,
-      Math.min(w, h) * 0.25,
-      w / 2,
-      h / 2,
-      Math.hypot(w, h) * 0.58,
-    )
-    grad.addColorStop(0, 'rgba(0,0,0,0)')
-    grad.addColorStop(1, 'rgba(0,0,0,0.4)')
-    previewCtx.fillStyle = grad
-    previewCtx.fillRect(0, 0, w, h)
-  }
+function syncMotion() {
+  const moving = drifting && visible && !document.hidden && !exporting
+  previewCanvas.style.animationPlayState = moving ? 'running' : 'paused'
+  btnDrift.textContent = drifting ? '⏸ 暂停漫游' : '▶ 开始漫游'
+  btnDrift.setAttribute('aria-pressed', String(drifting))
+}
+
+let redraw = 0
+function queuePreview() {
+  if (redraw) return
+  redraw = requestAnimationFrame(() => {
+    redraw = 0
+    drawPreview()
+  })
 }
 
 function syncUI() {
@@ -232,8 +239,7 @@ function syncUI() {
     b.classList.toggle('active', b.dataset.layout === state.layout)
   })
 
-  rebuildTile()
-  drawPreview()
+  queuePreview()
 }
 
 // Build Buttons
@@ -303,7 +309,7 @@ btnVignette.onclick = () => { state.vignette = !state.vignette; syncUI() }
 
 btnDrift.onclick = () => {
   drifting = !drifting
-  btnDrift.textContent = drifting ? '⏸ 暂停漫游' : '▶ 恢复漫游'
+  syncMotion()
 }
 document.getElementById('btnReseed')!.onclick = () => {
   state.seed = Math.floor(Math.random() * 99999)
@@ -331,9 +337,18 @@ document.getElementById('btnExtractPal')!.onclick = () => palInput.click()
 palInput.onchange = () => {
   const file = palInput.files?.[0]
   palInput.value = ''
+  extractFile(file)
+}
+preview.addEventListener('dragover', e => e.preventDefault())
+preview.addEventListener('drop', e => {
+  e.preventDefault()
+  extractFile(e.dataTransfer?.files[0])
+})
+function extractFile(file?: File) {
   if (!file || !file.type.startsWith('image/')) return
   const url = URL.createObjectURL(file)
   const img = new Image()
+  img.onerror = () => { URL.revokeObjectURL(url); showToast('无法读取图片，请换一张试试') }
   img.onload = () => {
     const c = document.createElement('canvas')
     const s = Math.min(128, Math.max(img.naturalWidth, img.naturalHeight))
@@ -362,7 +377,9 @@ motifInput.onchange = () => {
   if (!file || !file.type.startsWith('image/')) return
   const url = URL.createObjectURL(file)
   const img = new Image()
+  img.onerror = () => { URL.revokeObjectURL(url); showToast('无法读取图片，请换一张试试') }
   img.onload = () => {
+    URL.revokeObjectURL(url)
     customImg = img
     state.motif = 'custom'
     syncUI()
@@ -373,6 +390,11 @@ motifInput.onchange = () => {
 
 // Exporters
 async function runExport(w: number, h: number, label: string, pureTile = false) {
+  if (exporting || !validOutputSize(w, h)) return
+  if (state.motif === 'custom' && !customImg) return showToast('请先选择要平铺的头像')
+  exporting = true
+  syncMotion()
+  document.getElementById('outputs')!.setAttribute('aria-busy', 'true')
   try {
     showToast(`正在本地渲染 ${w}×${h} 高清 PNG…`)
     const blob = await exportWeavePngBlob(state, w, h, customImg, pureTile)
@@ -385,6 +407,10 @@ async function runExport(w: number, h: number, label: string, pureTile = false) 
     showToast(`✅ ${label} 导出成功！`)
   } catch {
     showToast('导出失败，请重试')
+  } finally {
+    exporting = false
+    syncMotion()
+    document.getElementById('outputs')!.removeAttribute('aria-busy')
   }
 }
 
@@ -394,6 +420,7 @@ document.getElementById('expBanner')!.onclick = () => runExport(1500, 500, '社�
 document.getElementById('expTile')!.onclick = () => runExport(1024, 1024, '印刷级无缝原砖 (1024×1024)', true)
 
 document.getElementById('btnShare')!.onclick = async () => {
+  if (state.motif === 'custom' && !confirm('链接只包含配色和排布。私人头像不会写入，接收方会看到爪印。仍要复制？')) return
   const token = encodeWeaveToken(state)
   const url = `${window.location.origin}${window.location.pathname}#w=${token}`
   window.history.replaceState(null, '', `#w=${token}`)
@@ -405,24 +432,37 @@ document.getElementById('btnShare')!.onclick = async () => {
   }
 }
 
-// Smooth parallax drift loop (auto-pauses when hidden -> 0% background CPU!)
-let lastTs = performance.now()
-function loop(now: number) {
-  const dt = Math.min(0.05, (now - lastTs) / 1000)
-  lastTs = now
-  if (drifting && !document.hidden) {
-    driftX += 24 * dt
-    driftY += 16 * dt
-    drawPreview()
-  }
-  requestAnimationFrame(loop)
+const widthInput = document.querySelector<HTMLInputElement>('#outW')!
+const heightInput = document.querySelector<HTMLInputElement>('#outH')!
+const customButton = document.querySelector<HTMLButtonElement>('#expCustom')!
+function checkSize() {
+  const valid = validOutputSize(widthInput.valueAsNumber, heightInput.valueAsNumber)
+  customButton.disabled = !valid
+  document.getElementById('sizeWarning')!.hidden = valid
 }
+widthInput.oninput = heightInput.oninput = checkSize
+document.getElementById('swap')!.onclick = () => {
+  const old = widthInput.value
+  widthInput.value = heightInput.value
+  heightInput.value = old
+  checkSize()
+}
+document.getElementById('device')!.onclick = () => {
+  widthInput.value = String(Math.round(screen.width * devicePixelRatio))
+  heightInput.value = String(Math.round(screen.height * devicePixelRatio))
+  checkSize()
+}
+customButton.onclick = () => runExport(widthInput.valueAsNumber, heightInput.valueAsNumber, '自定义壁纸')
 
-window.addEventListener('resize', () => {
-  resizePreview()
-  drawPreview()
-})
-
-resizePreview()
+motion.addEventListener('change', e => { drifting = !e.matches; syncMotion() })
+document.addEventListener('visibilitychange', syncMotion)
+if ('IntersectionObserver' in window) {
+  const observer = new IntersectionObserver(entries => {
+    visible = entries[entries.length - 1].isIntersecting
+    syncMotion()
+  })
+  observer.observe(preview)
+}
+window.addEventListener('resize', queuePreview)
 syncUI()
-requestAnimationFrame(loop)
+syncMotion()

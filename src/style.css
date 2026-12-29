@@ -110,11 +110,30 @@ input {
   box-shadow: 0 22px 55px rgba(0, 0, 0, 0.55);
 }
 
+.preview-card { height: min(64vh, 520px); isolation: isolate }
 #previewCanvas {
-  width: 100%;
-  height: min(64vh, 520px);
   display: block;
+  position: absolute;
+  top: 0;
+  left: 0;
+  animation: drift 10s linear infinite paused;
 }
+@keyframes drift { to { transform: translate3d(var(--shift), var(--shift), 0); } }
+.preview-card.shade::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 30%, #0006);
+}
+.preview-bar { z-index: 2 }
+.custom-export { display:grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); gap:8px; align-items:end; margin:14px 0 9px; font-size:12px }
+.custom-export input { width:100%; min-height:42px; font:16px system-ui; border-radius:10px; margin-top:5px; padding:8px; background:var(--panel2); border:1px solid var(--border); color:inherit }
+.custom-export button { min-height:42px }
+#sizeWarning { color:#fcd34d; font-size:13px }
+#outputs[aria-busy] button, #expCustom:disabled { opacity:.5; pointer-events:none }
+@media (prefers-reduced-motion: reduce) { * {transition: none!important} }
 
 .preview-bar {
   position: absolute;

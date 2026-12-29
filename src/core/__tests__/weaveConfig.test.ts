@@ -3,6 +3,7 @@ import {
   createDefaultWeaveState,
   decodeWeaveToken,
   encodeWeaveToken,
+  validOutputSize,
   extractFursonaPalette,
   generateTilePlacements,
   LAYOUT_OPTIONS,
@@ -11,6 +12,14 @@ import {
 } from '../weaveConfig'
 
 describe('FurWeave seamless pattern engine', () => {
+  it('allows a portrait home screen or 4K UHD while bounding one export canvas', () => {
+    expect(validOutputSize(1170, 2532)).toBe(true)
+    expect(validOutputSize(3840, 2160)).toBe(true)
+    for (const [w, h] of [[0, 2], [1080, NaN], [800, 99.1], [4096, 4096], [4097, 100]]) {
+      expect(validOutputSize(w, h)).toBe(false)
+    }
+  })
+
   it('provides 8 motifs, 4 layouts, and 8 fursona palette presets', () => {
     expect(MOTIF_OPTIONS.length).toBe(8)
     expect(LAYOUT_OPTIONS.length).toBe(4)

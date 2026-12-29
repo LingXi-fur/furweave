@@ -289,6 +289,14 @@ export function encodeWeaveToken(state: WeaveState): string {
   return toBase64Url(payload)
 }
 
+export function validOutputSize(w: number, h: number) {
+  return [w, h].every(n => Number.isInteger(n) && n >= 64 && n <= 4096) && w * h <= 8_400_000
+}
+
+function readHex(value: unknown, fallback: string) {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback
+}
+
 export function decodeWeaveToken(token: string): WeaveState | null {
   const json = fromBase64Url(token.trim())
   if (!json) return null
@@ -302,10 +310,10 @@ export function decodeWeaveToken(token: string): WeaveState | null {
     return {
       motif: obj.m as MotifId,
       layout: obj.l as LayoutId,
-      bg: typeof obj.b === 'string' ? obj.b : base.bg,
-      c1: typeof obj['1'] === 'string' ? obj['1'] : base.c1,
-      c2: typeof obj['2'] === 'string' ? obj['2'] : base.c2,
-      c3: typeof obj['3'] === 'string' ? obj['3'] : base.c3,
+      bg: readHex(obj.b, base.bg),
+      c1: readHex(obj['1'], base.c1),
+      c2: readHex(obj['2'], base.c2),
+      c3: readHex(obj['3'], base.c3),
       tileScale: Math.max(120, Math.min(360, Number(obj.t) || base.tileScale)),
       motifSize: Math.max(0.35, Math.min(0.95, (Number(obj.z) || 62) / 100)),
       rotationDeg: Math.max(-45, Math.min(45, Number(obj.r) || 0)),
